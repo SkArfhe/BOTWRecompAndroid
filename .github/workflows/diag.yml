@@ -1,0 +1,23 @@
+name: Conferir assinatura
+on:
+  push:
+    branches: [diag-assinatura]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "@@ ANDROID_USER_HOME=[$ANDROID_USER_HOME] HOME=[$HOME]"
+          for r in 52112123118 52130059326 52137458795; do
+            gh run download $r -R "$GITHUB_REPOSITORY" -n BOTWRecomp-S23 -D a$r
+            f=$(ls a$r/*.apk); echo "@@ $r $(stat -c %s $f)"
+            "$BT/apksigner" verify --print-certs "$f" 2>&1 | grep -iE 'SHA-256 digest|DN|verif|error' | sed 's/^/@@ /'
+            "$BT/aapt2" dump badging "$f" | head -1 | sed 's/^/@@ /'
+          done
