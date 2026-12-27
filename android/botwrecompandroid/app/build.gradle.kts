@@ -60,6 +60,13 @@ android {
             versionNameSuffix = "-antutu"
             manifestPlaceholders["appLabel"] = "BOTWRecompAndroid (AnTuTu)"
         }
+        // This fork's builds: an app of their own, installed next to the official one (its saves and files untouched)
+        create("s23") {
+            dimension = "package"
+            applicationId = "com.botwrecomp.android.s23"
+            versionNameSuffix = "-s23"
+            manifestPlaceholders["appLabel"] = "BOTWRecomp S23"
+        }
     }
 
     externalNativeBuild {
