@@ -16,7 +16,7 @@
 #include "rt.h"
 
 static const GameLibTables *g_tables;
-static char g_error[256];
+static char g_error[512];
 
 // The id a library for game_dir must have: GAMELIB_ID, and the code mods that are on (runtime/codemods.h) - another set
 // of them needs other game code
@@ -156,6 +156,40 @@ void gamelib_absent_reason(const char *game_dir, char *out, size_t cap) {
     }
 }
 
+// A library whose own id isn't this app's although its .id file is (#730): what is in the file itself, for the log - this
+// app's id somewhere in it means the file was built right and its tables came out wrong once loaded; none, that the
+// file itself is wrong
+static void log_bad_lib(const char *path, const GameLibTables *t) {
+    FILE *f = fopen(path, "rb");
+    uint64_t size = 0, zero_pages = 0;
+    int found = 0;
+    if (f) {
+        enum { N = 1 << 16, KEEP = 64 };
+        static uint8_t b[KEEP + N];
+        const size_t l = strlen(GAMELIB_ID);
+        size_t have = 0;
+        for (size_t n; (n = fread(b + have, 1, N, f)) > 0;) {
+            for (size_t i = 0; i < n; i += 4096) {
+                size_t k = i, e = i + 4096 < n ? i + 4096 : n;
+                while (k < e && !b[have + k]) k++;
+                zero_pages += k == e;
+            }
+            size += n;
+            size_t end = have + n;
+            for (size_t i = 0; i + l <= end; i++)
+                if (b[i] == (uint8_t)GAMELIB_ID[0] && !memcmp(b + i, GAMELIB_ID, l)) found++;
+            have = end < l - 1 ? end : l - 1;
+            memmove(b, b + end - have, have);
+        }
+        fclose(f);
+    }
+    LOG("[gamelib] %s: %llu bytes, %llu empty 4 KB pages, this app's id %s in it %d times\n", path,
+        (unsigned long long)size, (unsigned long long)zero_pages, GAMELIB_ID, found);
+    if (!t) { LOG("[gamelib] no tables\n"); return; }
+    LOG("[gamelib] tables at %p: abi %u (wanted %d), id %p \"%.40s\", main %p sdk %p\n", (const void *)t, t->abi, GAMELIB_ABI,
+        (const void *)t->id, t->id ? t->id : "", (const void *)t->main_addrs, (const void *)t->sdk_addrs);
+}
+
 static const GameLibTables *open_lib(const char *path) {
 #ifdef _WIN32
     HMODULE h = LoadLibraryA(path);
@@ -180,7 +214,9 @@ static const GameLibTables *open_lib(const char *path) {
     if (!entry) { snprintf(g_error, sizeof g_error, "%s: not game code", path); return NULL; }
     const GameLibTables *t = entry();
     if (!t || t->abi != GAMELIB_ABI || !t->id || strcmp(t->id, GAMELIB_ID)) {
-        snprintf(g_error, sizeof g_error, "%s was built for another version", path);
+        log_bad_lib(path, t);
+        snprintf(g_error, sizeof g_error, "%.200s was built for another version\n(in it: abi %u, id \"%.40s\"; wanted %d, %s)",
+                 path, t ? t->abi : 0, t && t->id ? t->id : "", GAMELIB_ABI, GAMELIB_ID);
         return NULL;  // (left loaded: nothing of it runs)
     }
 #ifdef __ANDROID__
@@ -207,7 +243,10 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
             if (!exists(c[i])) continue;
             bool given = i == 0 && env && *env;  // LARECOMP_GAME_LIB: loaded as given, the library's own id decides
             if (!given && !id_matches(c[i], game_dir)) {
-                snprintf(g_error, sizeof g_error, "%s was built for another version", c[i]);
+                char reason[1400];
+                gamelib_absent_reason(game_dir, reason, sizeof reason);
+                LOG("[gamelib] %s\n", reason);
+                snprintf(g_error, sizeof g_error, "%.500s", reason);
                 continue;
             }
             g_tables = open_lib(c[i]);

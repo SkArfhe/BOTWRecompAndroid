@@ -170,6 +170,14 @@ void dispatch_init(void) {  // (after gamelib_load)
 #endif
     for (int t = 0; t < nt; t++) tables[t] = (FnTable){src[t], fns[t], cnt[t], src[t][0], src[t][cnt[t] - 1]};
     ntables = nt;
+#ifdef __ANDROID__
+    for (int t = 0; t < nt; t++) {  // (one line each: a table that isn't sorted, or a function missing from it - #730)
+        uint64_t bad = 0, null = 0;
+        for (uint64_t i = 0; i < cnt[t]; i++) bad += i && src[t][i] <= src[t][i - 1], null += !fns[t][i];
+        LOG("[dispatch] table %d: %llu functions, %llx..%llx, %llu out of order, %llu null\n", t, (unsigned long long)cnt[t],
+            (unsigned long long)tables[t].lo, (unsigned long long)tables[t].hi, (unsigned long long)bad, (unsigned long long)null);
+    }
+#endif
 }
 
 GuestFn dispatch_lookup(uint64_t addr) {
