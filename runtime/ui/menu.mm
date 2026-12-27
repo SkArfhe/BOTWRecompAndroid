@@ -458,6 +458,10 @@ static void fonts_build(ImGuiIO &io, bool again) {
         if (FILE *f = fopen(p, "rb")) fclose(f);
         else continue;
         g_overlay_font = io.Fonts->AddFontFromFileTTF(p, 48, &cfg);
+        // (the touch controls' letters and the on-screen keyboard: none of the paths above is on Android, and ImGui's own
+        // font is a 13-pixel bitmap - blown up to a button's size its letters were blocks)
+        if (!g_font) g_font = io.Fonts->AddFontFromFileTTF(p, 34, &cfg);
+        if (!g_font_big) g_font_big = io.Fonts->AddFontFromFileTTF(p, 56, &cfg);
         break;
     }
 #endif
