@@ -194,7 +194,7 @@ public class BOTWRecompAndroidActivity extends SDLActivity {
         }
     };
 
-    private static native void nativeDeviceStats(float battTempC, float battPct, float watts, int thermal, float headroom, int plugged);
+    private static native void nativeDeviceStats(float battTempC, float battPct, float watts, int thermal, float headroom, int plugged, int gameMode, int powerSave);
     // the start screen (runtime/ui/launcher.mm)
     private static native int nativeGameVersion(byte[] head);
     private static native void nativeImportSearched(int folders);  // (the search's folders so far, every 10: #373)
@@ -387,7 +387,13 @@ public class BOTWRecompAndroidActivity extends SDLActivity {
             PowerManager pm = getSystemService(PowerManager.class);
             int thermal = pm != null ? pm.getCurrentThermalStatus() : -1;
             float headroom = pm != null ? pm.getThermalHeadroom(10) : -1;
-            nativeDeviceStats(temp, pct, watts, thermal, Float.isNaN(headroom) ? -1 : headroom, plugged);
+            int gameMode = -1;  // (the phone's own setting for this game: Samsung's Game Booster, Android's game dashboard)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                android.app.GameManager gm = getSystemService(android.app.GameManager.class);
+                if (gm != null) gameMode = gm.getGameMode();
+            }
+            int powerSave = pm != null && pm.isPowerSaveMode() ? 1 : 0;
+            nativeDeviceStats(temp, pct, watts, thermal, Float.isNaN(headroom) ? -1 : headroom, plugged, gameMode, powerSave);
         } catch (Throwable t) {  // (also before libmain is loaded: UnsatisfiedLinkError)
             Log.w(TAG, "device stats: " + t);
         }

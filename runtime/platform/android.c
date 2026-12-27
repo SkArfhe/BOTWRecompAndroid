@@ -1018,9 +1018,42 @@ JNIEXPORT void JNICALL Java_com_botwrecompandroid_BOTWRecompAndroidActivity_nati
     input_raw_pad_axes(dev, lx, ly, rx, ry, lt, rt, hx, hy);
 }
 
+// Every 10 s in the log, and as soon as a mode changes: the GPU's clock with what may hold it down - the system's cap,
+// heat, Android's battery saver, the phone's game mode. An S23 Ultra sat at 348 of its 719 MHz with the clock floor on
+// (vulkan/gpu_floor.c) and nothing in the log said why. -1: the system doesn't let the app read it.
+static long kgsl_value(const char *name) {
+    char p[96], b[32];
+    snprintf(p, sizeof p, "/sys/class/kgsl/kgsl-3d0/%s", name);
+    int fd = open(p, O_RDONLY | O_CLOEXEC);
+    if (fd < 0 && !strncmp(name, "devfreq/", 8)) {  // (the same files by the other way in, as gpu_floor.c's gpu_clock_mhz)
+        snprintf(p, sizeof p, "/sys/class/devfreq/3d00000.qcom,kgsl-3d0/%s", name + 8);
+        fd = open(p, O_RDONLY | O_CLOEXEC);
+    }
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, b, sizeof b - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    b[n] = 0;
+    long v = atol(b);
+    return v >= 1000000 ? v / 1000000 : v;  // (Hz as MHz)
+}
+static void log_power_state(float watts, float batt_c, int thermal, float headroom, int plugged, int game_mode, int power_save) {
+    static int n, last_game = -2, last_save = -2, last_thermal = -2;
+    bool changed = game_mode != last_game || power_save != last_save || thermal != last_thermal;
+    if (!changed && ++n < 10) return;
+    n = 0, last_game = game_mode, last_save = power_save, last_thermal = thermal;
+    PlatDeviceStats s;
+    plat_device_stats(&s);
+    static const char *const modes[] = {"unsupported", "standard", "performance", "battery", "custom"};
+    LOG("[state] gpu %ld MHz (limits %ld-%ld, level caps: thermal %ld, max %ld), battery %.1f C, soc %.1f C, %.1f W, plugged %d, "
+        "thermal %d, headroom %.2f, power save %d, game mode %s\n", kgsl_value("devfreq/cur_freq"), kgsl_value("devfreq/min_freq"),
+        kgsl_value("devfreq/max_freq"), kgsl_value("thermal_pwrlevel"), kgsl_value("max_pwrlevel"), batt_c, s.soc_temp_c, watts,
+        plugged, thermal, headroom, power_save, game_mode >= 0 && game_mode < 5 ? modes[game_mode] : "unknown");
+}
+
 JNIEXPORT void JNICALL Java_com_botwrecompandroid_BOTWRecompAndroidActivity_nativeDeviceStats(JNIEnv *env, jclass cls, jfloat batt_temp_c,
                                                                             jfloat batt_pct, jfloat watts, jint thermal,
-                                                                            jfloat headroom, jint plugged) {
+                                                                            jfloat headroom, jint plugged, jint game_mode, jint power_save) {
     (void)env, (void)cls;
     pthread_mutex_lock(&g_ds_lock);
     g_ds.batt_temp_c = batt_temp_c;
@@ -1034,9 +1067,9 @@ JNIEXPORT void JNICALL Java_com_botwrecompandroid_BOTWRecompAndroidActivity_nati
     framepace_thermal_sample(thermal, headroom);
     // LARECOMP_LOG_POWER=1 (a test, on battery only: on the charger the current is the charger's): the power draw each
     // second with the CPU clusters' clocks, this process's CPU share and the A/B side (LARECOMP_AB)
-    static int log_power = -1;
-    if (log_power < 0) log_power = getenv("LARECOMP_LOG_POWER") != NULL;
-    if (log_power) {
+    // (asked each second: the first samples come before the settings' driver variables are set)
+    log_power_state(watts, batt_temp_c, thermal, headroom, plugged, game_mode, power_save);
+    if (getenv("LARECOMP_LOG_POWER")) {
         extern int vk_ab(const char *what);
         extern uint64_t renderer_present_count(void);
         PlatDeviceStats s;
