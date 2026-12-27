@@ -58,19 +58,20 @@ jobs:
           bash android/deps/build_ffmpeg.sh
           bash android/deps/build_gen_deps.sh
 
-      # A mesma chave entre as execuções, para um APK novo instalar por cima do anterior
+      # Sempre a mesma chave, para cada APK novo instalar por cima do anterior sem perder os saves. Ela fica só no segredo
+      # CHAVE_S23 do repositório (Settings > Secrets and variables > Actions), nunca nos arquivos
       - name: Chave de assinatura
-        uses: actions/cache@v6
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-s23-v1
+        env:
+          CHAVE_S23: ${{ secrets.CHAVE_S23 }}
+        run: |
+          [ -n "$CHAVE_S23" ] || { echo "::error::Falta o segredo CHAVE_S23"; exit 1; }
+          mkdir -p ~/.android
+          printf '%s' "$CHAVE_S23" | tr -d ' \r\n' | base64 -d > ~/.android/debug.keystore
+          keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey
 
       - name: Compilar o APK
         working-directory: android/botwrecompandroid
         run: |
-          mkdir -p ~/.android
-          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
-            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           bash ./gradlew --no-daemon assembleS23Release
           mkdir -p "$GITHUB_WORKSPACE/saida"
           cp app/build/outputs/apk/s23/release/*.apk "$GITHUB_WORKSPACE/saida/BOTWRecomp-S23-${GITHUB_RUN_NUMBER}.apk"
