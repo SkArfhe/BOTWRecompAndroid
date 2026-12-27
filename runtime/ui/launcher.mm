@@ -64,6 +64,7 @@ void *ui_metal_device(void);
 #else
 // runtime/nvn/vulkan: window frames and ImGui plumbing
 bool vk_frame_begin(const float clear[4]);
+VkExtent2D vk_frame_extent(void);
 void vk_frame_end(const char *shot_path);
 void *vk_frame_cmd(void);
 bool vk_rendering_active(void);
@@ -2970,6 +2971,17 @@ extern "C" void launcher_run(const char *root) {
             ImGui_ImplVulkan_NewFrame();
 #endif
             ImGui_ImplSDL3_NewFrame();
+#ifndef __APPLE__
+            {   // Drawn into the window images, which have fewer pixels than the window with Output resolution's "Scaling to
+                // the screen: Display" (nvn/vulkan/device.c swap_size). The backend takes the window's for them: at 900p on
+                // a 1080p screen everything came out 1.2x too big, cut off at the right and bottom, and the buttons were
+                // pressed where they would have been. Layout and pointer stay in the window's units. (+ 0.01: ImGui cuts
+                // DisplaySize x scale to whole pixels)
+                VkExtent2D ext = vk_frame_extent();
+                if (io.DisplaySize.x > 0 && io.DisplaySize.y > 0 && ext.width && ext.height)
+                    io.DisplayFramebufferScale = ImVec2((ext.width + 0.01f) / io.DisplaySize.x, (ext.height + 0.01f) / io.DisplaySize.y);
+            }
+#endif
             // the backend (manual mode, no gamepads of its own) clears HasGamepad every frame, and ImGui then drops the
             // controller presses launcher_pad_event fed in and turns gamepad navigation off: set it again while a
             // controller is connected
